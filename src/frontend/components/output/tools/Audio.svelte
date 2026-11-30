@@ -1,8 +1,9 @@
 <script lang="ts">
     import { onDestroy } from "svelte"
+    import { clearAudio } from "../../../audio/audioFading"
     import { AudioPlayer } from "../../../audio/audioPlayer"
     import { AudioPlaylist } from "../../../audio/audioPlaylist"
-    import { activeFocus, activePlaylist, activeShow, audioPlaylists, focusMode, metronome, outLocked, playingAudio, playingMetronome } from "../../../stores"
+    import { activeFocus, activePlaylist, activeShow, audioPlaylists, focusMode, media, metronome, outLocked, playingAudio, playingMetronome } from "../../../stores"
     import { triggerClickOnEnterSpace } from "../../../utils/clickable"
     import { translateText } from "../../../utils/language"
     import Icon from "../../helpers/Icon.svelte"
@@ -80,6 +81,22 @@
         else activeShow.set({ id, type: "audio", data: { isMic: audio.isMic } })
     }
 
+    function seekBy(seconds: number) {
+        const time = AudioPlayer.getTime(key)
+        const newTime = seconds < 0 ? Math.max(time + seconds, 0.01) : Math.min(time + seconds, Math.max(duration - 0.1, 0))
+        if (!AudioPlayer.setTime(key, newTime)) return
+        currentTime = newTime
+    }
+
+    function toggleLoop() {
+        const loop = !$media[key]?.loop
+        media.update((a) => {
+            if (!a[key]) a[key] = {}
+            a[key].loop = loop
+            return a
+        })
+    }
+
     let fullLength = false
 </script>
 
@@ -116,6 +133,18 @@
             >
                 <Icon id={paused ? "play" : "pause"} white={paused} size={1.2} />
             </Button>
+            <Button
+                style="flex: 0"
+                disabled={!playing.audio}
+                center
+                title={translateText("media.stop")}
+                on:click={() => {
+                    clearAudio(key)
+                    currentTime = 0
+                }}
+            >
+                <Icon id="stop" white size={1.2} />
+            </Button>
 
             {#if sliderValue !== null}
                 <span>
@@ -136,6 +165,16 @@
                     {joinTime(secondsToTime(duration - Math.floor(currentTime)))}
                 {/if}
             </span>
+
+            <Button style="flex: 0" center title={translateText("media.back10")} on:click={() => seekBy(-10)}>
+                <Icon id="back_10" white size={1.3} />
+            </Button>
+            <Button style="flex: 0" center title={translateText("media.forward10")} on:click={() => seekBy(10)}>
+                <Icon id="forward_10" white size={1.3} />
+            </Button>
+            <Button style="flex: 0" center title={translateText("media._loop") + ($media[key]?.loop ? ": " + translateText("settings.enabled") : "")} on:click={toggleLoop}>
+                <Icon id="loop" white={!$media[key]?.loop} size={1.2} />
+            </Button>
 
             {#if $activePlaylist?.activeKey === key || $activePlaylist?.active === path}
                 <Button style="flex: 0" disabled={$outLocked} center title={translateText("media.next")} on:click={() => AudioPlaylist.next()}>
