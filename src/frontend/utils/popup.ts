@@ -121,7 +121,7 @@ export const popups: { [key in Popups]: ComponentType } = {
     ibadah_settings: IbadahSettings,
     choose_chord: ChooseChord,
     choose_media_input: ChooseMediaInput,
-    player: CreatePlayer,
+    create_online: CreatePlayer,
     rename: Rename,
     color: Color,
     color_gradient: ColorGradient,
