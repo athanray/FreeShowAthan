@@ -8,6 +8,7 @@
     import { getNormalizedKey, isFormattingKey } from "../../../utils/shortcuts"
     import T from "../../helpers/T.svelte"
     import { clone } from "../../helpers/array"
+    import { deleteAction } from "../../helpers/clipboard"
     import { history } from "../../helpers/history"
     import { addToPos } from "../../helpers/mover"
     import { getLayoutRef } from "../../helpers/show"
@@ -172,6 +173,60 @@
         storeCurrentCaretPos()
     }
 
+    // BACKSPACE AT THE START OF A SLIDE: merge it into the previous slide (like EasyWorship)
+    let merging = false
+    function mergeWithPreviousSlide(): boolean {
+        if ((ref.type || "show") !== "show" || isLocked || composing || !textElem) return false
+
+        // caret must be collapsed at the very start of the textbox
+        const sel = getSelectionRange()
+        if (!sel.length || sel[0].start !== 0 || sel[0].end !== 0 || sel.slice(1).some((a) => Object.keys(a).length)) return false
+
+        if (!plain && typeof $activeEdit.slide === "number") editIndex = $activeEdit.slide
+        const layoutRef = getLayoutRef()
+        const slideRef = layoutRef[editIndex]
+        const prevRef = layoutRef[editIndex - 1]
+        if (!slideRef || !prevRef) return false
+
+        // only merge slides that contain just this textbox
+        const currentSlide = _show().slides([slideRef.id]).get()[0]
+        if ((currentSlide?.items || []).length !== 1) return false
+
+        const prevSlide = _show().slides([prevRef.id]).get()[0]
+        const prevItems: Item[] = prevSlide?.items || []
+        let prevItemIndex = -1
+        prevItems.forEach((a, i) => {
+            if ((a.type || "text") === "text" && Array.isArray(a.lines)) prevItemIndex = i
+        })
+        if (prevItemIndex < 0) return false
+
+        const showId = ref.showId || $activeShow?.id || ""
+        const currentLines: Line[] = clone(getNewLines())
+        const prevLines: Line[] = clone(prevItems[prevItemIndex].lines || [])
+        const prevEmpty = !prevLines.some((line) => getLineText(line).trim().length)
+        const newLines = prevEmpty ? currentLines : [...prevLines, ...currentLines]
+
+        merging = true
+        history({ id: "SHOW_ITEMS", newData: { key: "lines", data: clone([newLines]), slides: [prevRef.id], items: [prevItemIndex], showId }, location: { page: "none" } })
+        deleteAction({ id: "slide", data: [{ index: editIndex }] } as any)
+
+        if (!plain) {
+            activeEdit.set({ slide: editIndex - 1, items: [prevItemIndex], showId: $activeShow?.id })
+            setTimeout(() => {
+                merging = false
+                const elem = document.querySelector(".editItem")?.querySelector(".edit")
+                if (!elem) return
+                ;(elem as HTMLElement).focus()
+                setCaret(elem, { line: Math.max(0, prevEmpty ? 0 : prevLines.length), pos: 0 })
+            }, 50)
+        } else {
+            refreshListBoxes.set(editIndex - 1)
+            setTimeout(() => (merging = false), 50)
+        }
+
+        return true
+    }
+
     function cutInTwo({ e, sel, lines, currentIndex, textPos, start }) {
         if ((ref.type || "show") !== "show") return
         let { firstLines, secondLines } = EditboxHelper.cutLinesInTwo({ sel, lines, currentIndex, textPos, start })
@@ -252,7 +307,7 @@
     let updates = 0
     let recentKeyboardLineMutationAt = 0
     function updateLines(newLines: Line[] = []) {
-        if (composing) return
+        if (composing || merging) return
 
         // updateItem = true
         if (!newLines?.length) newLines = getNewLines()
@@ -664,6 +719,11 @@
     }
 
     function textElemKeydown(e: KeyboardEvent) {
+        if (e.key === "Backspace" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && mergeWithPreviousSlide()) {
+            e.preventDefault()
+            return
+        }
+
         if (e.key === "Enter" || e.key === "Backspace" || e.key === "Delete") {
             recentKeyboardLineMutationAt = Date.now()
         }
