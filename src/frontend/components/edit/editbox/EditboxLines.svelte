@@ -720,7 +720,9 @@
 
     function textElemKeydown(e: KeyboardEvent) {
         if (e.key === "Backspace" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && mergeWithPreviousSlide()) {
+            // stop the global Backspace/Delete handlers (e.g. delete selected item) from also reacting after the slide is removed
             e.preventDefault()
+            e.stopPropagation()
             return
         }
 
