@@ -646,9 +646,7 @@ const pasteActions = {
             removeTemplatesFromShow(showId)
         }
 
-        // reverse to paste at correct order
-        newSlides.reverse()
-        layouts.reverse()
+        // (upstream reversed the slides here to fix the paste order, but handleSlides already offsets each pasted slide so the original order is kept)
 
         history({ id: "SLIDES", newData: { data: newSlides, layouts, media: data.media, index: index !== undefined ? index + 1 : undefined } })
     },
