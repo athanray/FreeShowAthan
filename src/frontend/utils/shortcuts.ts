@@ -133,8 +133,9 @@ const keys = {
             if (lastUsedProject) openProject(lastUsedProject.id)
         }
     },
-    Delete: () => (get(contextActive) ? null : deleteAction(get(selected), "remove")),
-    Backspace: () => keys.Delete(),
+    // Delete fully deletes selected slides (like "Delete slide" in the right click menu), Backspace only removes them from the arrangement
+    Delete: () => (get(contextActive) ? null : deleteAction(get(selected), get(selected)?.id === "slide" ? "delete" : "remove")),
+    Backspace: () => (get(contextActive) ? null : deleteAction(get(selected), "remove")),
     // give time so it don't clear slide
     F2: () => (get(focusMode) ? null : setTimeout(() => menuClick("rename", true, null, null, null, get(selected)))),
     // default menu "togglefullscreen" role not working in production on Windows/Linux
