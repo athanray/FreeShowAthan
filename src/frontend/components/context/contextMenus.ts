@@ -113,6 +113,7 @@ export const contextMenuItems: { [key: string]: ContextMenuItem } = {
     mark_played: { label: "actions.mark_played", icon: "check", iconColor: "var(--text)" },
     section: { label: "new.section", icon: "section", iconColor: "var(--secondary)" },
     copy_to_template: { label: "actions.convert_to_template", icon: "templates", iconColor: "#97c7ff" },
+    copy_project_next: { label: "actions.copy_project_next", icon: "duplicate", iconColor: "#97c7ff" },
     // SORT
     sort_shows_by: { label: "sort.sort_by", icon: "sort", iconColor: "#979aff", items: ["LOAD_sort_shows"] },
     sort_projects_by: { label: "sort.sort_by", icon: "sort", iconColor: "#979aff", items: ["LOAD_sort_projects"] },
@@ -344,7 +345,7 @@ export const contextMenuLayouts: { [key: string]: string[] } = {
     projects: ["newProject", "newFolder", "SEPARATOR", "sort_projects_by"],
     projectTab: ["close"],
     project: ["newShowPopup", "newPrivateShow", "section"], // "newShow"(empty)
-    project_button: ["GROUP_rename_only", "duplicate", "delete", "SEPARATOR", "copy_to_template", "SEPARATOR", "archive"], // "open", // "GROUP_rename"
+    project_button: ["GROUP_rename_only", "duplicate", "copy_project_next", "delete", "SEPARATOR", "copy_to_template", "SEPARATOR", "archive"], // "open", // "GROUP_rename"
     project_button_readonly: [],
     project_template: ["GROUP_edit", "rename", "delete"],
     folder: ["GROUP_rename_only", "delete", "SEPARATOR", "newProject", "newFolder"],

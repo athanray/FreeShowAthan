@@ -109,6 +109,7 @@ import { copyItemToSlides, deleteLinkedItemFromSlides, rearrangeItems, rearrange
 import { getItemText, getSelectionRange } from "../edit/scripts/textStyle"
 import { clone, removeDuplicates, sortObjectNumbers } from "../helpers/array"
 import { copy, cut, deleteAction, duplicate, paste, selectAll } from "../helpers/clipboard"
+import { copyProjectAsNext } from "../helpers/copyProjectNext"
 import { history, redo, undo } from "../helpers/history"
 import { getExtension, getFileName, getMediaLayerType, getMediaStyle, getMediaType, removeExtension, splitPath } from "../helpers/media"
 import { defaultOutput, getCurrentStyle, getFirstActiveOutput, isOutputBound, resolveOutputId, setOutput, toggleOutput, toggleOutputs, updateActiveSceneOutputs } from "../helpers/output"
@@ -1210,6 +1211,7 @@ const clickActions = {
         const indexes = (obj.sel?.data || []).map((item) => Number(item.index))
         markItemsAsPlayed(indexes)
     },
+    copy_project_next: (obj: ObjData) => copyProjectAsNext(obj.sel?.data?.[0]?.id),
     copy_to_template: (obj: ObjData) => {
         let project = clone(get(projects)[obj.sel?.data[0]?.id])
         if (!project) return
