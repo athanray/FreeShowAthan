@@ -221,7 +221,21 @@
             }, 50)
         } else {
             refreshListBoxes.set(editIndex - 1)
-            setTimeout(() => (merging = false), 50)
+            // no selected item, so a following Backspace cannot be handled as "delete item"
+            activeEdit.update((a) => {
+                a.items = []
+                return a
+            })
+            const targetIndex = editIndex - 1
+            const caret = { line: prevEmpty ? 0 : prevLines.length, pos: 0 }
+            // wait for the list to re-render, then put the caret where the text was joined (so Backspace again merges further up)
+            setTimeout(() => {
+                merging = false
+                const elem = document.querySelector(`.quickEdit[data-index="${targetIndex}"] .edit`) as HTMLElement | null
+                if (!elem) return
+                elem.focus()
+                setCaret(elem, caret)
+            }, 200)
         }
 
         return true
