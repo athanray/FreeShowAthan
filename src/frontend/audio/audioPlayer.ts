@@ -112,7 +112,8 @@ export class AudioPlayer {
         // get type
         const duration = await this.getDuration(path)
         const type = this.getAudioType(path, duration)
-        if (type === "effect") options = { ...options, playMultiple: true }
+        // only files explicitly marked as effects can overlap automatically, short files that are just auto detected as effects stop the previous audio
+        if (type === "effect" && AudioPlayer.getGlobalOptions(path).audioType === "effect") options = { ...options, playMultiple: true }
 
         if (get(playingAudio)[resolvedKey]) {
             if (options.pauseIfPlaying === false) {
