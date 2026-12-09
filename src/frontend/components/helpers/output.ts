@@ -33,6 +33,8 @@ import {
     outputState,
     overlays,
     overlayTimers,
+    playerVideos,
+    playingVideos,
     projects,
     scenes,
     scriptures,
@@ -47,8 +49,7 @@ import {
     theme,
     themes,
     transitionData,
-    usageLog,
-    playerVideos
+    usageLog
 } from "../../stores"
 import { trackScriptureUsage } from "../../utils/analytics"
 import { isMainWindow, isOutputWindow, newToast } from "../../utils/common"
@@ -228,15 +229,15 @@ export function setOutput(type: string, data: any, toggle = false, outputId = ""
             if (overrideCategoryAction) resetActionTrigger = true
             else resetActionTrigger = false
 
-            // if current playing background is "foreground", clear it
+            // if current playing background is "standalone", clear it
             outs.forEach((outId) => {
                 const currentBackground = get(outputs)[outId]?.out?.background || {}
-                const shouldClearLayer = currentBackground.ignoreLayer === true
-                // if a player video is played from a slide, it's treated as "background" instead of "foreground"
-                const isPlayerForeground = currentBackground.type === "player" && currentBackground.ignoreLayer !== false
-                if (shouldClearLayer || isPlayerForeground) clearBackground(outId)
+                const shouldClearLayer = currentBackground.isStandalone === true
+                // if a player video is played from a slide, it's treated as "backdrop" instead of "standalone"
+                const isPlayerStandalone = currentBackground.type === "player" && currentBackground.isStandalone !== false
+                if (shouldClearLayer || isPlayerStandalone) clearBackground(outId)
                 else {
-                    // likely not needed, as ignoreLayer should be set when "foreground"
+                    // likely not needed, as isStandalone should be set when "standalone"
                     const mediaData = get(media)[currentBackground.path || ""] || {}
                     const mediaType = getMediaLayerType(currentBackground.path || "", mediaData)
                     if (mediaType === "foreground") clearBackground(outId)
@@ -360,16 +361,12 @@ function checkAudio(type: string, data: any, allOutputIds: string[], outs: strin
     if (type === "background") {
         if (data) {
             const newPath = data.path || data.id || ""
+            const playingBgs = get(playingVideos).filter((v) => v.type === "background")
+            const hasActiveBg = playingBgs.length > 0 || allOutputIds.some((outputId) => !!get(outputs)[outputId]?.out?.background)
 
             // stop any playing backgrounds (if different than new path)
-            let hasActiveBg = false
-            allOutputIds.forEach((outputId) => {
-                const currentBg = get(outputs)[outputId]?.out?.background
-                const bgPath = currentBg?.path || currentBg?.id || ""
-                if (bgPath) hasActiveBg = true
-
-                // this will "break" any playing video items if it's the same
-                if (bgPath && bgPath !== newPath) VideoPlayer.stop(bgPath, outputId)
+            playingBgs.forEach((v) => {
+                if (v.path !== newPath) VideoPlayer.stop(v.path)
             })
 
             VideoPlayer.start(newPath, { loop: data.loop, muted: data.muted, startAt: data.startAt || 0, isOnline: data.type === "player" && get(playerVideos)[newPath]?.type !== "website", hasActiveBg }, allOutputIds)

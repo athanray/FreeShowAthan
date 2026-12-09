@@ -105,7 +105,7 @@ import { deleteCalendarEvents } from "../drawer/calendar/calendars"
 import { startOutputRecording, stopMediaRecorder } from "../drawer/live/recorder"
 import { playPauseGlobal } from "../drawer/timers/timers"
 import { addChords } from "../edit/scripts/chords"
-import { rearrangeItems, rearrangeStageItems } from "../edit/scripts/itemHelpers"
+import { copyItemToSlides, deleteLinkedItemFromSlides, rearrangeItems, rearrangeStageItems } from "../edit/scripts/itemHelpers"
 import { getItemText, getSelectionRange } from "../edit/scripts/textStyle"
 import { clone, removeDuplicates, sortObjectNumbers } from "../helpers/array"
 import { copy, cut, deleteAction, duplicate, paste, selectAll } from "../helpers/clipboard"
@@ -432,6 +432,10 @@ const clickActions = {
     },
     delete_row: () => window.dispatchEvent(new CustomEvent("delete-row")),
     delete_col: () => window.dispatchEvent(new CustomEvent("delete-col")),
+    copy_item_to_all: (obj: ObjData) => copyItemToSlides(Number(obj.contextElem?.id?.slice(1)), "all"),
+    copy_item_to_following: (obj: ObjData) => copyItemToSlides(Number(obj.contextElem?.id?.slice(1)), "following"),
+    delete_item_from_other: (obj: ObjData) => deleteLinkedItemFromSlides(Number(obj.contextElem?.id?.slice(1)), "other"),
+    delete_item_from_following: (obj: ObjData) => deleteLinkedItemFromSlides(Number(obj.contextElem?.id?.slice(1)), "following"),
     duplicate: (obj: ObjData) => {
         if (duplicate(obj.sel)) return
 
@@ -1235,6 +1239,9 @@ const clickActions = {
     view_groups: () => {
         slidesOptions.set({ ...get(slidesOptions), mode: "groups" })
     },
+    view_grouped: () => {
+        slidesOptions.set({ ...get(slidesOptions), mode: "grouped" })
+    },
     view_list: () => {
         slidesOptions.set({ ...get(slidesOptions), mode: "list" })
     },
@@ -1625,7 +1632,7 @@ const clickActions = {
     remove_layers: (obj: ObjData) => {
         if (!obj.sel || !obj.menu.id) return
 
-        const type: null | "image" | "overlays" | "music" | "microphone" | "action" = obj.menu.type || (obj.menu.icon as any) || null
+        const type: null | "image" | "overlays" | "effects" | "music" | "microphone" | "action" = obj.menu.type || (obj.menu.icon as any) || null
         const slide: number = obj.sel.data[0]?.index
         const indexes: number[] = obj.sel.data.map(({ index }) => index)
         let newData: any = null
@@ -1640,6 +1647,11 @@ const clickActions = {
             // remove clicked
             ol.splice(ol.indexOf(obj.menu.id), 1)
             newData = { key: "overlays", data: ol, dataIsArray: true, indexes: [slide] }
+        } else if (type === "effects") {
+            const fx = layoutSlide.effects || []
+            // remove clicked
+            fx.splice(fx.indexOf(obj.menu.id), 1)
+            newData = { key: "effects", data: fx, dataIsArray: true, indexes: [slide] }
         } else if (type === "music") {
             const audio = layoutSlide.audio || []
             // remove clicked
@@ -1728,11 +1740,11 @@ const clickActions = {
 
         const videoType = getMediaLayerType(path, mediaStyle)
 
-        const ignoreLayer = videoType === "foreground"
-        if (ignoreLayer) clearSlide(true)
+        const isStandalone = videoType === "foreground"
+        if (isStandalone) clearSlide(true)
 
         const type = getMediaType(getExtension(path))
-        setOutput("background", { path, ...mediaStyle, type, loop: false, muted: false, ignoreLayer })
+        setOutput("background", { path, ...mediaStyle, type, loop: false, muted: false, isStandalone })
     },
     play_no_audio: (obj: ObjData) => {
         if (get(outLocked)) return
@@ -1758,8 +1770,8 @@ const clickActions = {
         const loop = videoType === "foreground" ? false : true
         const muted = videoType === "foreground" ? false : true
 
-        // const ignoreLayer = videoType === "foreground"
-        // if (ignoreLayer) clearSlide()
+        // const isStandalone = videoType === "foreground"
+        // if (isStandalone) clearSlide()
 
         const type = getMediaType(getExtension(path))
         setOutput("background", { path, type, loop, muted })
@@ -2556,8 +2568,17 @@ const formatting = {
         }
     },
     uppercase: (t: string) => t.toUpperCase(),
-    lowercase: (t: string) => t.toLowerCase(),
-    capitalize: (t: string) => (t.length > 1 ? t[0].toUpperCase() + t.slice(1, t.length) : t.toUpperCase()),
+    lowercase: (t: string) =>
+        t
+            .split(VIRTUAL_BREAK_CHAR)
+            .map((part) => part.toLowerCase())
+            .join(VIRTUAL_BREAK_CHAR),
+    // capitalize first letter in line, and any letter right after [_VB]
+    capitalize: (t: string) =>
+        t
+            .split(VIRTUAL_BREAK_CHAR)
+            .map((part) => part.replace(/^(\s*)(\S)/, (_, ws, ch) => ws + ch.toUpperCase()))
+            .join(VIRTUAL_BREAK_CHAR),
     trim: (t: string) =>
         t
             .trim()

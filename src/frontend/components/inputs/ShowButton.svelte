@@ -163,21 +163,21 @@
 
             setOutput("slide", { id, layout: $showsCache[id].settings.activeLayout, index: firstEnabledIndex })
         } else if (type === "image" || type === "video") {
-            let outputStyle = $styles[currentOutput.style || ""]
-            const mediaData = $media[id] || {}
-            const mediaStyle = getMediaStyle(mediaData, outputStyle)
-
-            const videoType = getMediaLayerType(id, mediaStyle)
-            const shouldLoop = videoType === "background" ? show.loop || true : false
-            const shouldBeMuted = videoType === "background" ? show.muted || true : false
-
             const located = await getMedia(id)
             if (!located) return
 
-            const ignoreLayer = videoType === "foreground" || (videoType !== "background" && (type === "image" || !shouldLoop))
-            if (ignoreLayer) clearSlide(true)
+            const outputStyle = $styles[currentOutput.style || ""]
+            const mediaData = $media[located.path] || $media[id] || located.data || {}
+            const mediaStyle = getMediaStyle(mediaData, outputStyle)
 
-            let out = { path: located.path, muted: shouldBeMuted, loop: shouldLoop, startAt: 0, type, ...mediaStyle, ignoreLayer }
+            const videoType = getMediaLayerType(located.path, mediaStyle)
+            const shouldLoop = typeof show.loop === "boolean" ? show.loop : videoType === "background"
+            const shouldBeMuted = typeof show.muted === "boolean" ? show.muted : videoType === "background"
+
+            const isStandalone = videoType === "foreground" || (videoType !== "background" && (type === "image" || !shouldLoop))
+            if (isStandalone) clearSlide(true)
+
+            const out = { path: located.path, muted: shouldBeMuted, loop: shouldLoop, startAt: 0, type, ...mediaStyle, fit: mediaData.fit || "", isStandalone }
 
             setOutput("background", out)
         } else if (type === "ppt") {
@@ -278,7 +278,7 @@
 </script>
 
 <div id="show_{id}" class="main" class:isProject class:played={show.played}>
-    <MaterialButton on:click={click} on:dblclick={doubleClick} {isActive} showOutline={outline} class="context {$$props.class}{readOnly ? '_readonly' : ''}" style="font-weight: normal;--outline-color: {activeOutput || 'var(--secondary)'};{$notFound.show?.includes(id) ? 'background-color: rgb(255 0 0 / 0.2);' : ''}{$$props.style || ''}" tab>
+    <MaterialButton on:click={click} on:dblclick={doubleClick} {isActive} showOutline={outline} class="context {$$props.class}{readOnly ? '_readonly' : ''}" style="font-weight: normal;--outline-color: {activeOutput || 'var(--secondary)'};{$notFound.show?.includes(id) && isProject ? 'background-color: rgb(255 0 0 / 0.2);' : ''}{$$props.style || ''}" tab>
         <div class="row" style={type === "show_placeholder" ? "font-style: italic;" : ""}>
             <span class="cell" style={isProject ? `width: 100%;max-width: ${show.layoutInfo?.name || show.scheduleLength ? 92 : 100}%;` : `width: 75%;min-width: 120px;max-width: calc(100% ${showNumber ? "- var(--number-width)" : ""} - var(--modified-width, 0px));`}>
                 <div class="icon" class:isMedia style="position: relative;">

@@ -105,10 +105,19 @@ function parseChordChartIntoSections(chordChart: string): SongSection[] {
 
         if (isPlanningCenterKeywordLine(trimmed)) continue
 
-        // Detect section headers (VERSE, CHORUS, BRIDGE, etc.)
-        // Order matters: longer patterns first (PRECORO before PRE, INSTRUMENTAL before INTRO, VERSE before VERS)
-        const sectionMatch = trimmed.match(/^\[?(POST-CHORUS|POSTCHORUS|POST-CORO|POSTCORO|PRE-CHORUS|PRECHORUS|PRE-CORO|PRECORO|INSTRUMENTAL|ESTRIBILLO|BREAKDOWN|TURNAROUND|INTERLUDE|REFRENG|REFRAIN|ENDING|PUENTE|CHORUS|VERSE|VERSO|BRIDGE|INTRO|OUTRO|FINAL|BREAK|HOOK|VAMP|POST|VERS|CORO|PRE|TAG)(\s*\d+)?\]?(?:\s|$)/i)
-        if (sectionMatch) {
+        const bracketedHeader = trimmed.match(/^\[([^\]]+)\]$/)
+        const bracketedLabel = bracketedHeader?.[1].trim()
+        const bracketedChord = Boolean(bracketedLabel && (bracketedLabel === "|" || bracketedLabel === "/" || bracketedLabel.includes("|") || chordTokenRegex.test(bracketedLabel) || /^#\d+/.test(bracketedLabel)))
+        const colonHeader = /^[\d\s]*[\p{L}\w\s-]+\s*:\s*([xх]\d+)?$/iu.test(trimmed)
+        let headerLabel = ""
+        if (bracketedLabel && !bracketedChord) headerLabel = bracketedLabel
+        else if (colonHeader)
+            headerLabel = trimmed
+                .replace(/[\[\]'":]+/g, "")
+                .replace(/[xх]\d+$/i, "")
+                .trim()
+
+        if (headerLabel) {
             // Save previous section if exists (including sections with only chords)
             if (currentSectionLabel) {
                 const content = currentSectionContent.filter((l) => l.trim()).join("\n")
@@ -119,7 +128,7 @@ function parseChordChartIntoSections(chordChart: string): SongSection[] {
                     })
                 }
             }
-            currentSectionLabel = sectionMatch[0].trim().replace(/[\[\]]/g, "")
+            currentSectionLabel = headerLabel
             currentSectionContent = []
             continue
         }
@@ -539,9 +548,10 @@ async function processPlan(plan: Plan, serviceType: ServiceType, placeholderMode
     const planItems = await pcoRequest({ scope: "services", endpoint: itemsEndpoint, params: { per_page: "100" } })
     if (!planItems[0]?.id) return null
 
-    const projectItems = []
-    const shows = []
-    const downloadableMedia: LessonsData[] = []
+    const projectItems: any[] = []
+    const shows: any[] = []
+    const downloadableFiles: { name: string; url: string }[] = []
+    const seenAttachmentIds = new Set<string>()
 
     for (const item of planItems) {
         const type = item.attributes.item_type
@@ -552,21 +562,33 @@ async function processPlan(plan: Plan, serviceType: ServiceType, placeholderMode
         } else if (type === "item") {
             result = processRegularItem(item)
         } else if (type === "media") {
-            result = await processMediaItem(item, itemsEndpoint, serviceType)
+            result = await processMediaItem(item, itemsEndpoint, serviceType, seenAttachmentIds)
         } else if (type === "header") {
             result = processHeaderItem(item)
         }
 
         if (result) {
             if (result.projectItem) projectItems.push(result.projectItem)
+            if (result.projectItems?.length) projectItems.push(...result.projectItems)
             if (result.show) shows.push(result.show)
-            if (result.downloadableMedia) downloadableMedia.push(result.downloadableMedia)
+            if (result.downloadableFiles?.length) downloadableFiles.push(...result.downloadableFiles)
+        }
+
+        if (type !== "header") {
+            const itemAttachments = await processAttachments(`${itemsEndpoint}/${item.id}/attachments`, serviceType, seenAttachmentIds, item)
+            projectItems.push(...itemAttachments.projectItems)
+            downloadableFiles.push(...itemAttachments.downloadableFiles)
         }
     }
+
+    const planAttachments = await processAttachments(`${plansEndpoint}/${plan.id}/attachments`, serviceType, seenAttachmentIds)
+    projectItems.push(...planAttachments.projectItems)
+    downloadableFiles.push(...planAttachments.downloadableFiles)
 
     if (!projectItems.length) return null
 
     const project = createProjectData(plan, serviceType, projectItems)
+    const downloadableMedia: LessonsData[] = downloadableFiles.length ? [{ name: serviceType.attributes.name, type: "planningcenter", files: downloadableFiles } as LessonsData] : []
 
     return { project, shows, downloadableMedia }
 }
@@ -593,8 +615,6 @@ async function processSongItem(item: ProjectItem, itemsEndpoint: string, placeho
     const song = songArrangement.attributes
     const sequence = item.custom_arrangement_sequence || song.sequence || []
 
-    let sections: SongSection[] = []
-
     // Get sections from API first
     let apiSections: SongSection[] = (await pcoRequest({ scope: "services", endpoint: `${arrangementEndpoint}/sections` }))[0]?.attributes.sections || []
 
@@ -620,21 +640,7 @@ async function processSongItem(item: ProjectItem, itemsEndpoint: string, placeho
         }
     })
 
-    sections = mergedSections
-
-    if (!sections.length) {
-        sections = sequence.map((id: any) => ({ label: id, lyrics: "" }))
-    }
-
-    // Order sections according to the arrangement sequence
-    if (sequence.length && sections.length) {
-        sections = getOrderedSections(sections, sequence)
-    }
-
-    // Debug log if we have a sequence but no sections after ordering
-    if (sequence.length && !sections.length) {
-        console.warn(`Planning Center: Song "${songData.attributes?.title}" has sequence but no matching sections. Sequence: ${sequence.join(", ")}`)
-    }
+    const sections = sequence.length ? getOrderedSections(mergedSections, sequence) : mergedSections
 
     const show = getShow(songData, song, sections)
     const showId = `pcosong_${songData.id}`
@@ -645,33 +651,53 @@ async function processSongItem(item: ProjectItem, itemsEndpoint: string, placeho
     }
 }
 
-function findSectionByLabel(label: string, sections: SongSection[]): SongSection | undefined {
-    const search = label.toLowerCase().replace(/\s+/g, "")
-    // Exact or normalized/no-space match
-    const found = sections.find((s) => s.label.toLowerCase().replace(/\s+/g, "") === search)
-    if (found) return found
+function normalizeSectionLabel(label: string): string {
+    return label
+        .replace(/^\[|\]$/g, "")
+        .toLowerCase()
+        .replace(/[\s_-]+/g, "")
+}
 
-    // Partial/prefix match
-    return sections.find((s) => {
-        const sLower = s.label.toLowerCase()
-        const labelLower = label.toLowerCase()
-        return sLower.startsWith(labelLower) || labelLower.startsWith(sLower)
+function getSectionLabelForms(label: string): Set<string> {
+    const words =
+        label
+            .replace(/^\[|\]$/g, "")
+            .toLowerCase()
+            .match(/[a-z]+|\d+/g) || []
+    const nameWords = words.filter((word) => /^[a-z]+$/.test(word))
+    const numbers = words.filter((word) => /^\d+$/.test(word)).join("")
+
+    return new Set([words.join(""), `${nameWords.map((word) => word[0]).join("")}${numbers}`])
+}
+
+function findSectionByLabel(label: string, sections: SongSection[]): SongSection | undefined {
+    const search = normalizeSectionLabel(label)
+    const exactMatches = sections.filter((section) => normalizeSectionLabel(section.label) === search)
+    if (exactMatches.length === 1) return exactMatches[0]
+    if (exactMatches.length > 1) return undefined
+
+    const searchForms = getSectionLabelForms(label)
+    const abbreviatedMatches = sections.filter((section) => {
+        const sectionForms = getSectionLabelForms(section.label)
+        return [...searchForms].some((form) => sectionForms.has(form))
     })
+    if (abbreviatedMatches.length === 1) return abbreviatedMatches[0]
+    if (abbreviatedMatches.length > 1) return undefined
+
+    const partialMatches = sections.filter((section) => {
+        const candidate = normalizeSectionLabel(section.label)
+        return candidate.startsWith(search) || search.startsWith(candidate)
+    })
+
+    return partialMatches.length === 1 ? partialMatches[0] : undefined
 }
 
 function getOrderedSections(sections: SongSection[], sequence: any[]): SongSection[] {
-    const orderedSections: SongSection[] = []
-
-    sequence.forEach((label) => {
-        const foundSection = findSectionByLabel(String(label), sections)
-        if (foundSection) {
-            orderedSections.push({ ...foundSection })
-        } else {
-            orderedSections.push({ label: String(label), lyrics: "" })
-        }
+    return sequence.map((label) => {
+        const name = String(label)
+        const foundSection = findSectionByLabel(name, sections)
+        return foundSection ? { ...foundSection } : { label: name, lyrics: "" }
     })
-
-    return orderedSections
 }
 
 function normalizeSongSection(section: SongSection): SongSection {
@@ -1008,33 +1034,68 @@ function processRegularItem(item: ProjectItem) {
     }
 }
 
-async function processMediaItem(item: ProjectItem, itemsEndpoint: string, serviceType: ServiceType) {
-    const mediaEndpoint = `${itemsEndpoint}/${item.id}/media`
-    const media = (await pcoRequest({ scope: "services", endpoint: mediaEndpoint }))[0]
-    if (!media?.id) return null
+function getAttachmentMediaType(attachment: any, fallbackLength?: number): "video" | "image" | "audio" | "pdf" | null {
+    const ext = path
+        .extname(attachment?.attributes?.filename || "")
+        .slice(1)
+        .toLowerCase()
+    const contentType = (attachment?.attributes?.content_type || "").toLowerCase()
 
-    const attachment = (await pcoRequest({ scope: "services", endpoint: `media/${media.id}/attachments` }))[0]
-    if (!attachment?.id) return null
+    if (/^(mp4|mov|webm|mkv|avi|wmv|m4v|mpe?g|ogv)$/.test(ext) || contentType.startsWith("video/")) return "video"
+    if (/^(jpe?g|png|gif|webp|bmp|svg|avif|jfif|tiff?)$/.test(ext) || contentType.startsWith("image/")) return "image"
+    if (/^(mp3|wav|ogg|m4a|flac|aac|wma|opus)$/.test(ext) || contentType.startsWith("audio/")) return "audio"
+    if (ext === "pdf" || contentType === "application/pdf") return "pdf"
 
-    const downloadUrl = await getMediaStreamUrl(`attachments/${attachment.id}/open`)
+    return fallbackLength !== undefined ? (fallbackLength ? "video" : "image") : null
+}
+
+async function processAttachments(endpoint: string, serviceType: ServiceType, seenIds: Set<string>, item?: ProjectItem, media?: any) {
+    const attachments = await pcoRequest({ scope: "services", endpoint, allPages: true })
+    const projectItems: any[] = []
+    const downloadableFiles: { name: string; url: string }[] = []
+    if (!attachments?.length) return { projectItems, downloadableFiles }
 
     const mediaFolderPath = getDataFolderPath("planningcenter", serviceType.attributes.name)
-    const filePath = path.join(mediaFolderPath, attachment.attributes.filename)
 
-    return {
-        projectItem: {
-            name: media.attributes.title,
-            scheduleLength: item.attributes.length,
-            type: media.attributes.length ? "video" : "image",
-            id: filePath,
-            providerItemId: item.id
-        },
-        downloadableMedia: {
-            name: serviceType.attributes.name,
-            type: "planningcenter",
-            files: [{ name: attachment.attributes.filename, url: downloadUrl }]
-        } as LessonsData
+    for (const attachment of attachments) {
+        const filename: string = attachment?.attributes?.filename
+        if (!attachment?.id || !filename || seenIds.has(attachment.id)) continue
+
+        const mediaType = getAttachmentMediaType(attachment, media?.attributes?.length)
+        if (!mediaType) continue
+
+        const url = await getMediaStreamUrl(`attachments/${attachment.id}/open`)
+        if (!url) continue
+
+        seenIds.add(attachment.id)
+        projectItems.push({
+            name: media?.attributes?.title || attachment.attributes?.display_name || path.parse(filename).name,
+            scheduleLength: item?.attributes?.length,
+            type: mediaType,
+            id: path.join(mediaFolderPath, filename),
+            providerItemId: item ? `${item.id}_${attachment.id}` : attachment.id
+        })
+        downloadableFiles.push({ name: filename, url })
     }
+
+    return { projectItems, downloadableFiles }
+}
+
+async function processMediaItem(item: ProjectItem, itemsEndpoint: string, serviceType: ServiceType, seenIds: Set<string>) {
+    const mediaList = await pcoRequest({ scope: "services", endpoint: `${itemsEndpoint}/${item.id}/media` })
+    if (!mediaList?.length) return null
+
+    const projectItems: any[] = []
+    const downloadableFiles: { name: string; url: string }[] = []
+
+    for (const media of mediaList) {
+        if (!media?.id) continue
+        const result = await processAttachments(`media/${media.id}/attachments`, serviceType, seenIds, item, media)
+        projectItems.push(...result.projectItems)
+        downloadableFiles.push(...result.downloadableFiles)
+    }
+
+    return projectItems.length ? { projectItems, downloadableFiles } : null
 }
 
 function processHeaderItem(item: ProjectItem) {
@@ -1160,7 +1221,7 @@ async function getMediaStreamUrl(endpoint: string): Promise<string> {
                 return resolve("")
             }
 
-            resolve(result.data.attributes.attachment_url)
+            resolve(result?.data?.attributes?.attachment_url || "")
         })
     })
 }

@@ -56,6 +56,7 @@ import {
     aiSttStatus,
     alertMessage,
     audioData,
+    cloudSyncData,
     contentProviderData,
     currentOutputSettings,
     dataPath,
@@ -381,8 +382,8 @@ export const mainResponses: MainResponses = {
         if (data.isFirstConnection) {
             newToast("main.finished")
 
-            if (data.providerId === "churchApps") {
-                setTimeout(() => setupCloudSync(false), 1000)
+            if (data.providerId === "churchApps" && (!get(cloudSyncData).enabled || get(cloudSyncData).id === "churchApps")) {
+                setTimeout(() => setupCloudSync(false, "churchApps"), 1000)
             }
         }
     },
