@@ -232,6 +232,21 @@
             >
                 <Icon id="forward_10" white size={1.3} />
             </MaterialButton>
+
+            <MaterialButton
+                title={"media._loop" + ($media[path]?.loop ? ": settings.enabled" : "")}
+                on:click={() => {
+                    let loop = !$media[path]?.loop
+                    media.update((a) => {
+                        if (!a[path]) a[path] = {}
+                        a[path].loop = loop
+
+                        return a
+                    })
+                }}
+            >
+                <Icon id="loop" white={!$media[path]?.loop} size={1.2} />
+            </MaterialButton>
         {/if}
 
         {#if $media[path]?.volume !== undefined && $media[path]?.volume < 1}
