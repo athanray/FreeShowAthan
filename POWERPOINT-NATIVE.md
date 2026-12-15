@@ -68,6 +68,10 @@ npm install
 npm start
 ```
 
+> **Penting:** path proyek tidak boleh mengandung spasi. Build native `libltc-wrapper`
+> memotong path PGO di spasi sehingga `gyp` gagal (`cannot open source file ...node.profdata`).
+> Contoh aman: `C:\Users\<nama>\freeshow\FreeShowAthan`.
+
 Uji host tanpa Electron (tidak memunculkan apa pun, hanya membaca jumlah slide):
 
 ```powershell
