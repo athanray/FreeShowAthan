@@ -9,6 +9,7 @@ import type { Output } from "../../types/Output"
 import type { Resolution } from "../../types/Settings"
 import { requestToMain, sendToMain } from "../IPC/main"
 import { OutputHelper } from "../output/OutputHelper"
+import { exportPptThumbnail, isPptFile } from "../output/ppt/pptThumbnail"
 import { createFolder, deleteFile, doesPathExist, doesPathExistAsync, getDataFolderPath, getFileStatsAsync, makeDir, openInSystem, sanitizeFileName } from "../utils/files"
 import { waitUntilValueIsDefined } from "../utils/helpers"
 import { captureOptions } from "../utils/windowOptions"
@@ -50,9 +51,12 @@ export async function getThumbnail(data: { input: string; size: number }) {
     const inputStats = await getFileStatsAsync(data.input)
     if (!inputStats) return { ...data, output: "" }
 
+    // PowerPoint COM needs longer than an image/video capture on a cold start
+    const waitTimeout = isPptFile(data.input) ? 30000 : 10000
+
     const mediaId = `${data.input}-${data.size}`
     if (currentlyGenerating.has(mediaId)) {
-        await waitUntilValueIsDefined(() => !currentlyGenerating.has(mediaId), 50, 10000)
+        await waitUntilValueIsDefined(() => !currentlyGenerating.has(mediaId), 50, waitTimeout)
 
         return finish(getThumbnailPath(data.input, data.size))
     }
@@ -71,7 +75,7 @@ export async function getThumbnail(data: { input: string; size: number }) {
 
     createThumbnail(data.input, data.size || 500)
 
-    await waitUntilValueIsDefined(() => !currentlyGenerating.has(mediaId), 50, 10000)
+    await waitUntilValueIsDefined(() => !currentlyGenerating.has(mediaId), 50, waitTimeout)
 
     return finish(outputPath)
 
@@ -123,13 +127,23 @@ function generationFinished(mediaId: string) {
 
 async function generateThumbnail(data: Thumbnail) {
     const mediaId = `${data.input}-${data.size}`
-    if (![...imageExtensions, ...videoExtensions].includes(getExtension(data.input))) return generationFinished(mediaId)
+    const extension = getExtension(data.input)
+    const isPresentation = isPptFile(data.input)
+    if (!isPresentation && ![...imageExtensions, ...videoExtensions].includes(extension)) return generationFinished(mediaId)
     if (await doesPathExistAsync(data.output)) {
         generationFinished(mediaId)
         return
     }
 
     try {
+        if (isPresentation) {
+            // Export slide 1 through PowerPoint COM without starting a slide show.
+            const ok = await exportPptThumbnail(data.input, data.output)
+            if (!ok) failedPaths.push(mediaId)
+            generationFinished(mediaId)
+            return
+        }
+
         await generate(data.input, data.output, String(data.size) + "x?", { seek: 0.5 }, mediaId)
     } catch (err) {
         console.error(err)

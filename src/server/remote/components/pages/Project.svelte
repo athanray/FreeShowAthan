@@ -16,8 +16,8 @@
     }
 
     // Player = online media (e.g. YouTube/Vimeo/etc). Treat like other media entries.
-    const MEDIA_TYPES = new Set(["image", "video", "overlay", "audio", "pdf", "player"])
-    const THUMBNAIL_TYPES = new Set(["image", "video", "player"])
+    const MEDIA_TYPES = new Set(["image", "video", "overlay", "audio", "pdf", "player", "ppt"])
+    const THUMBNAIL_TYPES = new Set(["image", "video", "player", "ppt"])
 
     let editProject = false
     let showLookup: Record<string, ShowList> = {}
