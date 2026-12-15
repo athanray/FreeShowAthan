@@ -218,32 +218,47 @@ const presentationActions = {
 }
 
 // jump to a slide (1-based) with the next/previous controls, which always exist.
-// The position is read from PowerPoint itself before every step (the cached state can be stale),
-// and clicks that arrive while a jump is running only update the target (the latest click wins).
+// PowerPoint updates its position a moment AFTER a step, so the position is only trusted once it
+// has stopped changing. Steps are counted once from that settled position (never re-evaluated in
+// the middle of the move), then checked and corrected at most twice. A click that arrives during a
+// jump only changes the target (the latest click wins).
 let gotoTarget = 0
 let gotoRunning = false
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// read the position until two reads in a row agree
+async function settledStat() {
+    let last: any = null
+    for (let i = 0; i < 12; i++) {
+        const fresh = await currentSlideshow?.stat()
+        if (fresh?.slides && last && fresh.position === last.position) return fresh
+        last = fresh
+        await wait(120)
+    }
+    return last
+}
+
 async function gotoSlide(index: number) {
     gotoTarget = index
     if (gotoRunning) return
     gotoRunning = true
 
     try {
-        let stuck = 0
-        while (currentSlideshow) {
-            const fresh = await currentSlideshow.stat()
-            if (!fresh?.slides) break
-            stat = fresh
+        for (let attempt = 0; attempt < 3 && currentSlideshow; attempt++) {
+            const current = await settledStat()
+            if (!current?.slides) break
+            stat = current
 
-            const target = Math.min(Math.max(Math.round(gotoTarget), 1), fresh.slides)
-            const position = fresh.position || 1
-            if (position === target) break
+            const target = Math.min(Math.max(Math.round(gotoTarget), 1), current.slides)
+            const diff = target - (current.position || 1)
+            if (diff === 0) break
 
-            // a step that did not change anything (e.g. during an animation): wait and retry a few times
-            if (++stuck > fresh.slides * 2 + 10) break
-
-            if (position < target) await currentSlideshow.next()
-            else await currentSlideshow.prev()
-            await new Promise((resolve) => setTimeout(resolve, 60))
+            for (let i = 0; i < Math.abs(diff) && currentSlideshow; i++) {
+                if (diff > 0) await currentSlideshow.next()
+                else await currentSlideshow.prev()
+                await wait(80)
+            }
         }
     } finally {
         gotoRunning = false
