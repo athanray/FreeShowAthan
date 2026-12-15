@@ -22,10 +22,15 @@
 
     onMount(() => {
         requestMain(Main.SLIDESHOW_GET_APPS, undefined, (a) => presentationApps.set(a || []))
+        requestMain(Main.PPT_NATIVE_AVAILABLE, undefined, (available) => (nativeAvailable = !!available))
     })
 
     // Presenter View is only supported when controlling PowerPoint on Windows
     $: canUsePresenterView = $os.platform === "win32" && ($special.presentationApp || "PowerPoint") === "PowerPoint"
+
+    // optional native mode (hidden PowerPoint over COM). Default stays the Controller (window capture) mode
+    let nativeAvailable = false
+    $: nativeMode = $special.presentationMode === "native" && nativeAvailable && ($special.presentationApp || "PowerPoint") === "PowerPoint"
 
     let opening = false
     let retry = false
@@ -35,7 +40,12 @@
         reset()
         opening = true
 
-        sendMain(Main.START_SLIDESHOW, { path: show.id, program: $special.presentationApp || "PowerPoint", presenterView: canUsePresenterView && !!$special.presentationPresenterView })
+        sendMain(Main.START_SLIDESHOW, {
+            path: show.id,
+            program: $special.presentationApp || "PowerPoint",
+            presenterView: canUsePresenterView && !!$special.presentationPresenterView,
+            native: nativeMode
+        })
         clearSlide()
 
         setTimeout(() => (opening ? (retry = true) : ""), 8000)
@@ -136,6 +146,19 @@
                 })
             }}
         />
+
+        {#if nativeAvailable}
+            <Dropdown
+                options={[{ name: "Controller (default)" }, { name: "Native (experimental)" }]}
+                value={$special.presentationMode === "native" ? "Native (experimental)" : "Controller (default)"}
+                on:click={(e) => {
+                    special.update((a) => {
+                        a.presentationMode = e.detail?.name === "Native (experimental)" ? "native" : "capture"
+                        return a
+                    })
+                }}
+            />
+        {/if}
 
         {#if canUsePresenterView}
             <MaterialCheckbox

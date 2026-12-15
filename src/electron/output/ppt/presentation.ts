@@ -7,6 +7,7 @@ import { sendToMain } from "../../IPC/main"
 import { getConnections, toServer } from "../../servers"
 import { OutputHelper } from "../OutputHelper"
 import { OutputValues } from "../helpers/OutputValues"
+import { isNativeActive, isNativeAvailable, nativeControl, onNativeClosed, startNativePresentation, stopNativePresentation } from "./nativePowerPoint"
 
 // from "slideshow" - "connector.js"
 const connectors = {
@@ -19,15 +20,32 @@ export function getPresentationApplications() {
     return list
 }
 
+export function isNativePresentationAvailable() {
+    return isNativeAvailable()
+}
+
 let alwaysOnTopDisabled: string[] = []
 let starting = false
-export async function startSlideshow(data: { path: string; program: string; presenterView?: boolean }) {
+export async function startSlideshow(data: { path: string; program: string; presenterView?: boolean; native?: boolean }) {
     if (closing || starting) return
     starting = true
+
+    // Native path (optional mode): hidden PowerPoint driven over COM, show window placed on the audience output.
+    if (data.native && isNativeAvailable()) {
+        const started = await startNativePresentation(data.path, !!data.presenterView)
+        starting = false
+        if (!started) return
+        disableOutputsAlwaysOnTop()
+        return
+    }
 
     await initPresentation(data.path, data.program.toLowerCase().replaceAll(" ", ""), !!data.presenterView)
 
     if (alwaysOnTopDisabled.length) return
+    disableOutputsAlwaysOnTop()
+}
+
+function disableOutputsAlwaysOnTop() {
     OutputHelper.getAllOutputs().forEach((output) => {
         if (output.window.isAlwaysOnTop()) {
             OutputValues.updateValue({ id: output.id, key: "alwaysOnTop", value: false })
@@ -36,8 +54,29 @@ export async function startSlideshow(data: { path: string; program: string; pres
     })
 }
 
+function restoreOutputsAlwaysOnTop() {
+    alwaysOnTopDisabled.forEach((id) => {
+        OutputValues.updateValue({ id, key: "alwaysOnTop", value: true })
+    })
+    alwaysOnTopDisabled = []
+}
+
+// PowerPoint can end a show on its own (Esc inside the show window); make sure the
+// audience outputs get their always-on-top flag back when that happens.
+onNativeClosed(() => restoreOutputsAlwaysOnTop())
+
 let closing = false
 function stopSlideshow() {
+    if (isNativeActive()) {
+        closing = true
+        stopNativePresentation()
+        setTimeout(() => {
+            closing = false
+            restoreOutputsAlwaysOnTop()
+        })
+        return
+    }
+
     if (!currentSlideshow || closing || starting) return
     closing = true
     if (stateUpdater) clearTimeout(stateUpdater)
@@ -77,10 +116,7 @@ function stopSlideshow() {
         getMainWindow()?.focus()
 
         setTimeout(() => {
-            alwaysOnTopDisabled.forEach((id) => {
-                OutputValues.updateValue({ id, key: "alwaysOnTop", value: true })
-            })
-            alwaysOnTopDisabled = []
+            restoreOutputsAlwaysOnTop()
         })
     }
 }
@@ -217,11 +253,21 @@ const presentationActions = {
     stop: () => stopSlideshow()
 }
 
-export async function presentationControl(data: { action: string }) {
+export async function presentationControl(data: { action: string; slide?: number }) {
+    // A native PowerPoint show is controlled directly over the COM host pipe.
+    if (isNativeActive()) {
+        if (data.action === "stop") stopSlideshow()
+        else await nativeControl(data.action, data.slide)
+        return
+    }
+
     if (!currentSlideshow) return
 
     try {
-        if (data.action in presentationActions) await presentationActions[data.action as keyof typeof presentationActions]()
+        if (data.action === "goto" && data.slide) {
+            // jump to a specific slide (PresenterView / API)
+            await currentSlideshow.goto(data.slide)
+        } else if (data.action in presentationActions) await presentationActions[data.action as keyof typeof presentationActions]()
         else console.error("MISSING PRESENTATION CONTROL")
     } catch (err) {
         console.error("Could not execute action:", err)
