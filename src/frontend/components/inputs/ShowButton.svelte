@@ -228,9 +228,10 @@
     let thumbnailPath: string | null = null
     let duration = 0
     $: isMedia = type === "image" || type === "video" || type === "player"
+    $: hasThumbnail = isMedia || type === "ppt"
     $: mediaStyle = isMedia ? getMediaStyle($media[id], undefined) : {} // , $styles[getFirstActiveOutput($outputs)?.style || ""]
     $: mediaStyleString = `pointer-events: none;filter: ${mediaStyle.filter || ""};transform: scale(${mediaStyle.flipped ? "-1" : "1"}, ${mediaStyle.flippedY ? "-1" : "1"});`
-    $: if (id && isMedia) getThumbnail()
+    $: if (id && hasThumbnail) getThumbnail()
     else {
         thumbnailPath = ""
         duration = 0
@@ -261,6 +262,9 @@
 
         // online videos (Pixabay) might not have a thumbnail ready
         if (getMediaType(getExtension(thumbnailPath)) === "video") thumbnailPath = ""
+
+        // a presentation file cannot be shown as an image: only keep the generated preview
+        if (type === "ppt" && !thumbnailPath?.includes("media-cache") && !thumbnailPath?.includes("freeshow-cache")) thumbnailPath = ""
 
         if (type === "video") {
             duration = await getVideoDuration(id)

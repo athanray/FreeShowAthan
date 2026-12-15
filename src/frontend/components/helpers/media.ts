@@ -467,7 +467,9 @@ export async function loadThumbnail(input: string, size: number = mediaSize.draw
     const loadedPath = get(loadedMediaThumbnails)[getThumbnailId({ input, size })]
     if (loadedPath !== undefined) return loadedPath
 
-    const data = await requestMain(Main.GET_THUMBNAIL, { input, size })
+    // PowerPoint COM thumbnails can take longer than a normal capture on a cold start
+    const waitTimeout = getMediaType(getExtension(input)) === "ppt" ? 30000 : undefined
+    const data = await requestMain(Main.GET_THUMBNAIL, { input, size }, undefined, waitTimeout)
     if (!data) return ""
 
     thumbnailLoaded(data)
