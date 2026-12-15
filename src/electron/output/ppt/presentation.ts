@@ -5,6 +5,7 @@ import { ToMain } from "../../../types/IPC/ToMain"
 import { sendToMain } from "../../IPC/main"
 import { OutputHelper } from "../OutputHelper"
 import { OutputValues } from "../helpers/OutputValues"
+import { isNativeActive, isNativeAvailable, nativeControl, onNativeClosed, startNativePresentation, stopNativePresentation } from "./nativePowerPoint"
 
 // from "slideshow" - "connector.js"
 const connectors = {
@@ -17,15 +18,32 @@ export function getPresentationApplications() {
     return list
 }
 
+export function isNativePresentationAvailable() {
+    return isNativeAvailable()
+}
+
 let alwaysOnTopDisabled: string[] = []
 let starting = false
-export async function startSlideshow(data: { path: string; program: string }) {
+export async function startSlideshow(data: { path: string; program: string; native?: boolean }) {
     if (closing || starting) return
     starting = true
+
+    // Native path: hidden PowerPoint driven over COM, show window placed on the audience output.
+    if (data.native && isNativeAvailable()) {
+        const started = await startNativePresentation(data.path)
+        starting = false
+        if (!started) return
+        disableOutputsAlwaysOnTop()
+        return
+    }
 
     await initPresentation(data.path, data.program.toLowerCase().replaceAll(" ", ""))
 
     if (alwaysOnTopDisabled.length) return
+    disableOutputsAlwaysOnTop()
+}
+
+function disableOutputsAlwaysOnTop() {
     OutputHelper.getAllOutputs().forEach((output) => {
         if (output.window.isAlwaysOnTop()) {
             OutputValues.updateValue({ id: output.id, key: "alwaysOnTop", value: false })
@@ -34,8 +52,29 @@ export async function startSlideshow(data: { path: string; program: string }) {
     })
 }
 
+function restoreOutputsAlwaysOnTop() {
+    alwaysOnTopDisabled.forEach((id) => {
+        OutputValues.updateValue({ id, key: "alwaysOnTop", value: true })
+    })
+    alwaysOnTopDisabled = []
+}
+
+// PowerPoint can end a show on its own (Esc inside the show window); make sure the
+// audience outputs get their always-on-top flag back when that happens.
+onNativeClosed(() => restoreOutputsAlwaysOnTop())
+
 let closing = false
 function stopSlideshow() {
+    if (isNativeActive()) {
+        closing = true
+        stopNativePresentation()
+        setTimeout(() => {
+            closing = false
+            restoreOutputsAlwaysOnTop()
+        })
+        return
+    }
+
     if (!currentSlideshow || closing || starting) return
     closing = true
     if (stateUpdater) clearTimeout(stateUpdater)
@@ -66,10 +105,7 @@ function stopSlideshow() {
         openedPresentation = ""
 
         setTimeout(() => {
-            alwaysOnTopDisabled.forEach((id) => {
-                OutputValues.updateValue({ id, key: "alwaysOnTop", value: true })
-            })
-            alwaysOnTopDisabled = []
+            restoreOutputsAlwaysOnTop()
         })
     }
 }
@@ -205,6 +241,13 @@ const presentationActions = {
 }
 
 export async function presentationControl(data: { action: string }) {
+    // A native PowerPoint show is controlled directly over the COM host pipe.
+    if (isNativeActive()) {
+        if (data.action === "stop") stopSlideshow()
+        else await nativeControl(data.action)
+        return
+    }
+
     if (!currentSlideshow) return
 
     try {

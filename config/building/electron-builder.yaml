@@ -20,6 +20,9 @@ extraResources:
       to: slideshow
       filter:
           - connector-*
+    # native PowerPoint COM host used by src/electron/output/ppt/nativePowerPoint.ts
+    - from: src/electron/output/ppt/powerpoint-host.ps1
+      to: ppt/powerpoint-host.ps1
 
 # windows
 

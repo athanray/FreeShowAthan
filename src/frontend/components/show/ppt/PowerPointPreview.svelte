@@ -21,7 +21,11 @@
 
     onMount(() => {
         requestMain(Main.SLIDESHOW_GET_APPS, undefined, (a) => presentationApps.set(a || []))
+        requestMain(Main.PPT_NATIVE_AVAILABLE, undefined, (available) => (nativeAvailable = !!available))
     })
+
+    let nativeAvailable = false
+    $: nativeMode = ($special.presentationMode || "native") === "native" && nativeAvailable && ($special.presentationApp || "PowerPoint") === "PowerPoint"
 
     let opening = false
     let retry = false
@@ -31,7 +35,7 @@
         reset()
         opening = true
 
-        sendMain(Main.START_SLIDESHOW, { path: show.id, program: $special.presentationApp || "PowerPoint" })
+        sendMain(Main.START_SLIDESHOW, { path: show.id, program: $special.presentationApp || "PowerPoint", native: nativeMode })
         clearSlide()
 
         setTimeout(() => (opening ? (retry = true) : ""), 8000)
@@ -126,6 +130,19 @@
                 })
             }}
         />
+
+        {#if nativeAvailable}
+            <Dropdown
+                options={[{ name: "Native" }, { name: "Window capture" }]}
+                value={$special.presentationMode === "capture" ? "Window capture" : "Native"}
+                on:click={(e) => {
+                    special.update((a) => {
+                        a.presentationMode = e.detail?.name === "Window capture" ? "capture" : "native"
+                        return a
+                    })
+                }}
+            />
+        {/if}
 
         <div class="fill">
             <Button on:click={newPresentation} style="font-size: 4em;width: 100%;" center>
