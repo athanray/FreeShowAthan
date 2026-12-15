@@ -29,6 +29,7 @@ import { save } from "../data/save"
 import { _store, appDataPath, config, createStores, getStore, getStoreValue, setStoreValue } from "../data/store"
 import { captureSlide, doesMediaExist, getThumbnail, getThumbnailFolderPath, pdfToImage, saveImage } from "../data/thumbnails"
 import { OutputHelper } from "../output/OutputHelper"
+import { getPptSlides } from "../output/ppt/pptThumbnail"
 import { pptToPdf } from "../output/ppt/pptToPdf"
 import { getPresentationApplications, presentationControl, setPresentationWindow, startSlideshow } from "../output/ppt/presentation"
 import { setWebsiteCapture } from "../output/websiteCapture"
@@ -147,6 +148,7 @@ export const mainResponses: MainResponses = {
     // PPT
     [Main.PPT_TO_PDF]: () => pptToPdf(),
     [Main.SLIDESHOW_GET_APPS]: () => getPresentationApplications(),
+    [Main.PPT_SLIDES]: (data) => getPptSlides(data.path, getThumbnailFolderPath()),
     [Main.START_SLIDESHOW]: (data) => startSlideshow(data),
     [Main.PRESENTATION_CONTROL]: (data) => presentationControl(data),
     [Main.PRESENTATION_WINDOW]: (data) => setPresentationWindow(data),

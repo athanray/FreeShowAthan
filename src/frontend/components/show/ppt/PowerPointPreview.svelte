@@ -14,6 +14,7 @@
     import MaterialCheckbox from "../../inputs/MaterialCheckbox.svelte"
     import { clearBackground, clearSlide } from "../../output/clear"
     import Center from "../../system/Center.svelte"
+    import PowerPointSlides from "./PowerPointSlides.svelte"
     import ScreenCapture from "./ScreenCapture.svelte"
 
     export let show: ShowRef
@@ -26,6 +27,21 @@
 
     // Presenter View is only supported when controlling PowerPoint on Windows
     $: canUsePresenterView = $os.platform === "win32" && ($special.presentationApp || "PowerPoint") === "PowerPoint"
+
+    // slide to jump to once the slideshow is live (thumbnail clicked before starting)
+    let pendingSlide = 0
+    function selectSlide(index: number) {
+        if ($outLocked) return
+
+        if (outSlide?.id === show.id) {
+            sendMain(Main.PRESENTATION_CONTROL, { action: "goto", index })
+            return
+        }
+
+        if (opening) return
+        pendingSlide = index
+        newPresentation()
+    }
 
     let opening = false
     let retry = false
@@ -72,6 +88,12 @@
 
         clearBackground()
         reset()
+
+        if (pendingSlide > 1) {
+            const index = pendingSlide
+            setTimeout(() => sendMain(Main.PRESENTATION_CONTROL, { action: "goto", index }), 300)
+        }
+        pendingSlide = 0
     }
 
     // the slideshow is no longer stopped when just selecting another item (it could be live), it is stopped when other content is played or cleared (see setOutput)
@@ -100,7 +122,8 @@
         <T id="presentation_control.unsupported_tip" />
     </Center>
 {:else if outSlide?.id === show.id}
-    <div class="fill">
+  <div class="live">
+    <div class="fill grow">
         <ScreenCapture path={show.id} />
     </div>
 
@@ -115,6 +138,9 @@
             </p>
         </div>
     {/if}
+
+    <PowerPointSlides path={show.id} active={$presentationData?.id === show.id ? $presentationData?.stat?.position || 0 : 0} strip on:select={(e) => selectSlide(e.detail)} />
+  </div>
 {:else if opening}
     <Center>
         <p><T id="presentation_control.opening" /></p>
@@ -151,9 +177,13 @@
             />
         {/if}
 
-        <div class="fill">
-            <Button on:click={newPresentation} style="font-size: 4em;width: 100%;" center>
-                <Icon id="play" size={6} right />
+        <div class="slides-area">
+            <PowerPointSlides path={show.id} on:select={(e) => selectSlide(e.detail)} />
+        </div>
+
+        <div class="start">
+            <Button on:click={newPresentation} style="font-size: 1.6em;width: 100%;" center>
+                <Icon id="play" size={2} right />
                 <T id="presentation_control.start" />
             </Button>
         </div>
@@ -167,6 +197,26 @@
 
         display: flex;
         /* align-items: center; */
+    }
+
+    .live {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+    }
+    .fill.grow {
+        height: auto;
+        flex: 1;
+        min-height: 0;
+    }
+
+    .slides-area {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+    }
+    .start {
+        flex: none;
     }
 
     .info {

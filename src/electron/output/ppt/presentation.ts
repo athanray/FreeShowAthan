@@ -217,8 +217,36 @@ const presentationActions = {
     stop: () => stopSlideshow()
 }
 
-export async function presentationControl(data: { action: string }) {
+// jump to a slide (1-based) with the next/previous controls, which always exist
+async function gotoSlide(index: number) {
+    if (!currentSlideshow || !stat?.slides) return
+    const target = Math.min(Math.max(Math.round(index), 1), stat.slides)
+    let position = stat.position || 1
+
+    for (let i = 0; i < stat.slides && position !== target; i++) {
+        if (position < target) {
+            await currentSlideshow.next()
+            position++
+        } else {
+            await currentSlideshow.prev()
+            position--
+        }
+        await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+}
+
+export async function presentationControl(data: { action: string; index?: number }) {
     if (!currentSlideshow) return
+
+    if (data.action === "goto") {
+        try {
+            await gotoSlide(data.index || 1)
+        } catch (err) {
+            console.error("Could not go to slide:", err)
+        }
+        setTimeout(updateState)
+        return
+    }
 
     try {
         if (data.action in presentationActions) await presentationActions[data.action as keyof typeof presentationActions]()
