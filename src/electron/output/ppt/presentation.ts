@@ -217,21 +217,36 @@ const presentationActions = {
     stop: () => stopSlideshow()
 }
 
-// jump to a slide (1-based) with the next/previous controls, which always exist
+// jump to a slide (1-based) with the next/previous controls, which always exist.
+// The position is read from PowerPoint itself before every step (the cached state can be stale),
+// and clicks that arrive while a jump is running only update the target (the latest click wins).
+let gotoTarget = 0
+let gotoRunning = false
 async function gotoSlide(index: number) {
-    if (!currentSlideshow || !stat?.slides) return
-    const target = Math.min(Math.max(Math.round(index), 1), stat.slides)
-    let position = stat.position || 1
+    gotoTarget = index
+    if (gotoRunning) return
+    gotoRunning = true
 
-    for (let i = 0; i < stat.slides && position !== target; i++) {
-        if (position < target) {
-            await currentSlideshow.next()
-            position++
-        } else {
-            await currentSlideshow.prev()
-            position--
+    try {
+        let stuck = 0
+        while (currentSlideshow) {
+            const fresh = await currentSlideshow.stat()
+            if (!fresh?.slides) break
+            stat = fresh
+
+            const target = Math.min(Math.max(Math.round(gotoTarget), 1), fresh.slides)
+            const position = fresh.position || 1
+            if (position === target) break
+
+            // a step that did not change anything (e.g. during an animation): wait and retry a few times
+            if (++stuck > fresh.slides * 2 + 10) break
+
+            if (position < target) await currentSlideshow.next()
+            else await currentSlideshow.prev()
+            await new Promise((resolve) => setTimeout(resolve, 60))
         }
-        await new Promise((resolve) => setTimeout(resolve, 40))
+    } finally {
+        gotoRunning = false
     }
 }
 
