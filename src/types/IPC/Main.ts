@@ -116,7 +116,6 @@ export enum Main {
     ACCESS_SCREEN_PERMISSION = "ACCESS_SCREEN_PERMISSION",
     PPT_TO_PDF = "PPT_TO_PDF",
     SLIDESHOW_GET_APPS = "SLIDESHOW_GET_APPS",
-    PPT_NATIVE_AVAILABLE = "PPT_NATIVE_AVAILABLE",
     START_SLIDESHOW = "START_SLIDESHOW",
     PRESENTATION_CONTROL = "PRESENTATION_CONTROL",
     PRESENTATION_WINDOW = "PRESENTATION_WINDOW",
@@ -249,8 +248,8 @@ export interface MainSendPayloads {
     // [Main.MEDIA_BASE64]: { id: string; path: string }[]
     [Main.READ_AUDIO_METADATA]: { filePath: string }
     [Main.CAPTURE_SLIDE]: { output: { [key: string]: Output }; resolution: Resolution }
-    [Main.START_SLIDESHOW]: { path: string; program: string; presenterView?: boolean; native?: boolean }
-    [Main.PRESENTATION_CONTROL]: { action: string; slide?: number }
+    [Main.START_SLIDESHOW]: { path: string; program: string; presenterView?: boolean }
+    [Main.PRESENTATION_CONTROL]: { action: string }
     [Main.PRESENTATION_WINDOW]: { id: string }
     [Main.START]: { ports: { [key: string]: number }; max: number; disabled: { [key: string]: boolean }; data: { [key: string]: ServerData } }
     [Main.SERVER_DATA]: { [key: string]: any }
@@ -392,7 +391,6 @@ export interface MainReturnPayloads {
     [Main.READ_AUDIO_METADATA]: Promise<any>
     [Main.CAPTURE_SLIDE]: Promise<{ base64: string } | null>
     [Main.SLIDESHOW_GET_APPS]: string[]
-    [Main.PPT_NATIVE_AVAILABLE]: boolean
     [Main.GET_MIDI_OUTPUTS]: { name: string }[]
     [Main.GET_MIDI_INPUTS]: { name: string }[]
     [Main.GET_HID_DEVICES]: Promise<any[]>

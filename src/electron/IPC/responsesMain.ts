@@ -30,7 +30,7 @@ import { _store, appDataPath, config, createStores, getStore, getStoreValue, set
 import { captureSlide, doesMediaExist, getThumbnail, getThumbnailFolderPath, pdfToImage, saveImage } from "../data/thumbnails"
 import { OutputHelper } from "../output/OutputHelper"
 import { pptToPdf } from "../output/ppt/pptToPdf"
-import { getPresentationApplications, isNativePresentationAvailable, presentationControl, setPresentationWindow, startSlideshow } from "../output/ppt/presentation"
+import { getPresentationApplications, presentationControl, setPresentationWindow, startSlideshow } from "../output/ppt/presentation"
 import { setWebsiteCapture } from "../output/websiteCapture"
 import { closeServers, startServers, updateServerData } from "../servers"
 import { detectEncoders, setRtmpEncoderSetting } from "../streaming/encoderDetection"
@@ -147,7 +147,6 @@ export const mainResponses: MainResponses = {
     // PPT
     [Main.PPT_TO_PDF]: () => pptToPdf(),
     [Main.SLIDESHOW_GET_APPS]: () => getPresentationApplications(),
-    [Main.PPT_NATIVE_AVAILABLE]: () => isNativePresentationAvailable(),
     [Main.START_SLIDESHOW]: (data) => startSlideshow(data),
     [Main.PRESENTATION_CONTROL]: (data) => presentationControl(data),
     [Main.PRESENTATION_WINDOW]: (data) => setPresentationWindow(data),
